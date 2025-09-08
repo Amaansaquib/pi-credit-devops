@@ -1,0 +1,10 @@
+# Copy this file to terraform.tfvars and update the values
+aws_region = "us-west-2"
+project_name = "pi-credit-app"
+environment = "prod"
+alert_email = "saquibamaan07@gmail.com"
+github_owner = "Amaansaquib"
+github_repo = "pi-credit-devops"
+github_branch = "main"
+key_pair_name = "pi-credit-app-key"
+# github_token will be set via environment variable

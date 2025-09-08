@@ -1,0 +1,90 @@
+# Blue-Green Deployment Script
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - echo Starting blue-green deployment...
+      - pip install boto3
+      
+  build:
+    commands:
+      - |
+        python3 << 'EOF'
+        import boto3
+        import json
+        import time
+        import os
+        
+        # Initialize clients
+        ecs = boto3.client('ecs')
+        elbv2 = boto3.client('elbv2')
+        
+        cluster_name = os.environ.get('CLUSTER_NAME')
+        service_name = os.environ.get('SERVICE_NAME')
+        target_group_arn = os.environ.get('TARGET_GROUP_ARN')
+        
+        def update_service():
+            """Update ECS service with new task definition"""
+            response = ecs.update_service(
+                cluster=cluster_name,
+                service=service_name,
+                forceNewDeployment=True
+            )
+            return response['service']['deployments'][0]['id']
+        
+        def wait_for_deployment(deployment_id):
+            """Wait for deployment to complete"""
+            while True:
+                response = ecs.describe_services(
+                    cluster=cluster_name,
+                    services=[service_name]
+                )
+                
+                deployments = response['services'][0]['deployments']
+                running_deployment = next(
+                    (d for d in deployments if d['id'] == deployment_id), 
+                    None
+                )
+                
+                if running_deployment and running_deployment['status'] == 'PRIMARY':
+                    print("Deployment completed successfully")
+                    break
+                elif running_deployment and running_deployment['status'] == 'FAILED':
+                    raise Exception("Deployment failed")
+                
+                print("Waiting for deployment to complete...")
+                time.sleep(30)
+        
+        def health_check():
+            """Perform health check on target group"""
+            response = elbv2.describe_target_health(
+                TargetGroupArn=target_group_arn
+            )
+            
+            healthy_targets = [
+                t for t in response['TargetHealthDescriptions'] 
+                if t['TargetHealth']['State'] == 'healthy'
+            ]
+            
+            return len(healthy_targets) > 0
+        
+        # Start deployment
+        print("Starting ECS service update...")
+        deployment_id = update_service()
+        
+        print(f"Deployment ID: {deployment_id}")
+        wait_for_deployment(deployment_id)
+        
+        # Wait for health checks
+        print("Waiting for health checks to pass...")
+        for i in range(10):
+            if health_check():
+                print("Health checks passed!")
+                break
+            time.sleep(30)
+        else:
+            raise Exception("Health checks failed")
+        
+        print("Blue-green deployment completed successfully!")
+        EOF

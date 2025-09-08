@@ -1,0 +1,175 @@
+from flask import Flask, jsonify
+import psycopg2
+import os
+import logging
+from datetime import datetime
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = Flask(__name__)
+
+# Database configuration
+DB_CONFIG = {
+    'host': os.getenv('DB_HOST'),
+    'database': os.getenv('DB_NAME'),
+    'user': os.getenv('DB_USERNAME'),
+    'password': os.getenv('DB_PASSWORD'),
+    'port': 5432
+}
+
+def get_db_connection():
+    """Get database connection"""
+    try:
+        conn = psycopg2.connect(**DB_CONFIG)
+        return conn
+    except Exception as e:
+        logger.error(f"Database connection failed: {e}")
+        return None
+
+def init_db():
+    """Initialize database with sample table"""
+    try:
+        conn = get_db_connection()
+        if conn:
+            cur = conn.cursor()
+            cur.execute('''
+                CREATE TABLE IF NOT EXISTS applications (
+                    id SERIAL PRIMARY KEY,
+                    name VARCHAR(100) NOT NULL,
+                    status VARCHAR(50) NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            ''')
+            
+            # Insert sample data if table is empty
+            cur.execute('SELECT COUNT(*) FROM applications')
+            if cur.fetchone()[0] == 0:
+                sample_data = [
+                    ('Pi Credit App', 'Active'),
+                    ('Loan Management', 'Active'),
+                    ('Customer Portal', 'Maintenance'),
+                ]
+                cur.executemany(
+                    'INSERT INTO applications (name, status) VALUES (%s, %s)',
+                    sample_data
+                )
+            
+            conn.commit()
+            cur.close()
+            conn.close()
+            logger.info("Database initialized successfully")
+    except Exception as e:
+        logger.error(f"Database initialization failed: {e}")
+
+@app.route('/health')
+def health_check():
+    """Improved health check endpoint - always returns 200 for basic health"""
+    try:
+        conn = get_db_connection()
+        if conn:
+            cur = conn.cursor()
+            cur.execute('SELECT 1')
+            cur.close()
+            conn.close()
+            return jsonify({
+                'status': 'healthy',
+                'timestamp': datetime.now().isoformat(),
+                'database': 'connected'
+            }), 200
+        else:
+            # Return 200 even if DB is down - service is running
+            return jsonify({
+                'status': 'healthy',
+                'timestamp': datetime.now().isoformat(),
+                'database': 'disconnected',
+                'message': 'Service running but database unavailable'
+            }), 200
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
+        # Still return 200 - the service itself is healthy
+        return jsonify({
+            'status': 'healthy',
+            'timestamp': datetime.now().isoformat(),
+            'database': 'error',
+            'error': str(e)
+        }), 200
+
+@app.route('/health/deep')
+def deep_health_check():
+    """Deep health check that requires database connectivity"""
+    try:
+        conn = get_db_connection()
+        if conn:
+            cur = conn.cursor()
+            cur.execute('SELECT 1')
+            cur.close()
+            conn.close()
+            return jsonify({
+                'status': 'healthy',
+                'timestamp': datetime.now().isoformat(),
+                'database': 'connected'
+            }), 200
+        else:
+            return jsonify({
+                'status': 'unhealthy',
+                'timestamp': datetime.now().isoformat(),
+                'database': 'disconnected'
+            }), 503
+    except Exception as e:
+        logger.error(f"Deep health check failed: {e}")
+        return jsonify({
+            'status': 'unhealthy',
+            'timestamp': datetime.now().isoformat(),
+            'error': str(e)
+        }), 503
+
+@app.route('/')
+def index():
+    """Main application endpoint"""
+    try:
+        conn = get_db_connection()
+        if conn:
+            cur = conn.cursor()
+            cur.execute('SELECT id, name, status, created_at FROM applications ORDER BY id')
+            applications = cur.fetchall()
+            cur.close()
+            conn.close()
+            
+            return jsonify({
+                'message': 'Pi Credit DevOps Application',
+                'version': '1.0.0',
+                'timestamp': datetime.now().isoformat(),
+                'applications': [
+                    {
+                        'id': app[0],
+                        'name': app[1],
+                        'status': app[2],
+                        'created_at': app[3].isoformat() if app[3] else None
+                    }
+                    for app in applications
+                ]
+            })
+        else:
+            return jsonify({
+                'message': 'Pi Credit DevOps Application',
+                'version': '1.0.0',
+                'timestamp': datetime.now().isoformat(),
+                'status': 'running',
+                'database': 'unavailable'
+            }), 200
+    except Exception as e:
+        logger.error(f"Application error: {e}")
+        return jsonify({
+            'message': 'Pi Credit DevOps Application',
+            'version': '1.0.0',
+            'timestamp': datetime.now().isoformat(),
+            'error': 'Database connection failed but service is running'
+        }), 200
+
+if __name__ == '__main__':
+    # Try to initialize DB but don't fail if it doesn't work
+    init_db()
+    port = int(os.getenv('PORT', 8080))
+    app.run(host='0.0.0.0', port=port, debug=False)
