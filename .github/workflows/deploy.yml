@@ -2,9 +2,10 @@ name: CI/CD Pipeline - Pi Credit DevOps
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, development]
   pull_request:
-    branches: [ main ]
+    branches: [main, development]
+  workflow_dispatch:
 
 env:
   AWS_REGION: us-east-1
@@ -60,12 +61,9 @@ jobs:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development'
     
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v2
       with:
@@ -96,18 +94,18 @@ jobs:
         # Test health endpoint
         HEALTH_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://pi-credit-app-alb-1017039347.us-east-1.elb.amazonaws.com/health)
         if [ $HEALTH_RESPONSE -eq 200 ]; then
-          echo "Health check passed"
+          echo "✅ Health check passed"
         else
-          echo "Health check failed with code: $HEALTH_RESPONSE"
+          echo "❌ Health check failed with code: $HEALTH_RESPONSE"
           exit 1
         fi
         
         # Test main endpoint
         APP_RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" http://pi-credit-app-alb-1017039347.us-east-1.elb.amazonaws.com/)
         if [ $APP_RESPONSE -eq 200 ]; then
-          echo "Application test passed"
+          echo "✅ Application test passed"
         else
-          echo "Application test failed with code: $APP_RESPONSE"
+          echo "❌ Application test failed with code: $APP_RESPONSE"
           exit 1
         fi
 
@@ -140,3 +138,8 @@ jobs:
           --cluster $ECS_CLUSTER \
           --services $ECS_SERVICE \
           --region $AWS_REGION
+
+    - name: Notify deployment success
+      run: |
+        echo "🎉 Production deployment completed successfully!"
+        echo "🔗 Application URL: http://pi-credit-app-alb-1017039347.us-east-1.elb.amazonaws.com/"
